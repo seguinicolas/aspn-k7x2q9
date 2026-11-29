@@ -1914,89 +1914,101 @@ function formRouvrir(an){
   };
 }
 $('ab-annees').onclick=ouvrirAnnees;
-  // ===== NOUVELLE ANNÉE : fenêtre en 5 étapes (MISE EN PAGE SEULE, données fictives) =====
+// ===== NOUVELLE ANNÉE : assistant en 4 étapes (vérifications, couches, création, check-list) =====
 const NA_ETAPES=['Vérifications','Couches','Création','Check-list'];
-const NA_NOMS=['Aubert','Barret','Cazals','Delmas','Estève','Fabre','Gaubert','Hugues','Issanchou','Jalbert','Kerbrat','Lacombe','Maury','Nadal','Ouvrard','Pujol','Quintard','Rouquette','Salvan','Teyssier','Uzès','Vidal','Wilmart','Yvars','Zanotti','Alibert','Bouyssou','Calmels','Dupuy','Escande'];
-const NA_INIT='ABCDEFGHJKLMNPRSTV';
-const naCode=i=>NA_NOMS[i]+' '+NA_INIT[i%NA_INIT.length];
-const naTour=i=>i<26?String(Math.floor(i/2)+1):'—';
-const NA_PAS="Mise en page seule : ce bouton n'est pas encore branché.";
 const NA_LISTE=[
-  "Dans le nouveau fichier : Extensions › Apps Script › Déployer › Nouveau déploiement (Application web).",
-  "Copier la nouvelle URL d'API.",
+  "Dans le nouveau fichier › Extensions › Apps Script : lancer initialiserMotsDePasse (les mots de passe ne sont pas copiés avec le fichier), puis effacer les mots de passe du code.",
+  "Dans le nouveau fichier : Déployer › Nouveau déploiement (Application web) et copier la nouvelle URL d'API.",
   "Coller cette URL dans config.js du nouveau dépôt (une seule ligne à changer).",
   "Déposer le nouveau adresses.geojson dans le dépôt GitHub.",
-  "Vérifier les mots de passe (onglet Sécurité) et, s'ils n'ont pas été repris, relancer initialiserMotsDePasse dans le nouveau fichier.",
   "Dans la nouvelle admin › Paramètres : valider le personnel (onglet Personnel) et les équipes (onglet Équipes).",
   "Dans la nouvelle admin › Paramètres › Divers : vérifier le nombre de calendriers par personne.",
   "Tester en navigation privée."
 ];
-
-let NA={etape:0,sous:'pers',an:'',suiv:'',clo:false,fait:{}};
+let NA={etape:0,an:'',suiv:'',clo:false,fait:{},sim:null,simEnCours:false,cree:null,creEnCours:false};
+const naOuvert=()=>{const m=$('na');return !!m&&m.classList.contains('open')};
+const naN=x=>String(Number(x)||0);
 function naMsg(t){const m=$('na-msg');if(m){m.textContent=t;m.style.color='#b26a00';m.style.fontWeight='700'}}
-function naApercu(){return '<p class="apercu">Mise en page seule : données fictives, rien n\'est envoyé au Google Sheet.</p>'}
+const naListe=a=>'<ul style="margin:4px 0 0;padding-left:18px">'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+function naErreur(t){
+  t=t==='auth'?'Connexion expirée : recharge la page et reconnecte-toi.':t;
+  return '<div style="background:#ffeaea;border:1px solid #d9a0a0;border-radius:8px;padding:10px 14px;margin:8px 0;color:#b71c1c;font-weight:700">'+esc(t)+'</div>';
+}
+// Appel au Sheet : renvoie toujours un objet { ok, ... }
+async function naAppeler(corps){
+  try{
+    const r=await fetch(API,{method:'POST',body:JSON.stringify(corps)});
+    const t=await r.text();
+    try{return JSON.parse(t)}catch(e){return {ok:false,erreur:"Réponse illisible du Sheet : Code.gs pas à jour ou pas redéployé, ou accès Google Drive à autoriser (lancer testerNouvelleAnnee dans Apps Script, puis redéployer). Début de la réponse : "+t.slice(0,80).replace(/\s+/g,' ')}}
+  }catch(e){return {ok:false,erreur:'Pas de réponse du Sheet.'}}
+}
+async function naSimuler(){
+  NA.simEnCours=true;NA.sim=null;if(naOuvert())naRendre();
+  const d=await naAppeler({action:'nouvelleAnnee',simulation:true,annee:NA.an});
+  NA.simEnCours=false;NA.sim=d;
+  if(naOuvert())naRendre();
+}
+const naVerifOk=()=>!!(NA.sim&&NA.sim.ok&&NA.clo);
 
-// Étape 1 : vérifications (seule la ligne « année clôturée » est réelle ; les autres seront branchées plus tard)
+// Étape 1 : vérifications = simulation réelle
 function naE0(){
-  const ok='<b style="color:#2e7d32">✔ OK</b>',tbd='<span style="color:#777">⏳ à brancher</span>';
+  const h='<p class="note">Avant de créer la nouvelle année, l\'assistant simule la création : rien n\'est créé ni modifié à cette étape.</p>';
+  if(NA.simEnCours||!NA.sim)return h+'<p class="note">⏳ Vérifications en cours…</p>';
+  const S=NA.sim,ok='<b style="color:#2e7d32">✔ OK</b>',ko=m=>'<b style="color:#c62828">✖ '+m+'</b>';
+  const bouton='<button class="bt" id="na-resim">🔄 Relancer les vérifications</button>';
+  if(!S.ok)return h+naErreur(S.erreur||'Vérifications impossibles.')+'<p>'+bouton+'</p>';
   const r=(l,s,d)=>'<tr><td>'+l+'</td><td>'+s+'</td><td>'+d+'</td></tr>';
-  return '<p class="note">Avant de créer la nouvelle année, on vérifie que tout est en ordre.</p>'
-    +'<table class="cpt na-l"><tr><th>Vérification</th><th>État</th><th>Détail</th></tr>'
-    +r("L'année "+esc(NA.an||'—')+" est clôturée",NA.clo?ok:'<b style="color:#c62828">✖ Non</b>',NA.clo?'Consultation seule.':"À clôturer d'abord (onglet Années).")
-    +r('Toutes les poches sont comptées',tbd,'Aucune poche non comptée (hors regroupage).')
-    +r('Le fichier calendrier_'+esc(NA.suiv)+" n'existe pas déjà",tbd,'Évite de créer un doublon.')
-    +r("L'ancien fichier est conservé",tbd,"Il n'est jamais modifié : il reste en consultation seule et sert de sauvegarde.")
+  const A=S.archivage||{},D=S.dons||{};
+  const types=Object.keys(A.parType||{}).map(t=>t+' '+A.parType[t]).join(', ');
+  let out=h+'<table class="cpt na-l"><tr><th>Vérification</th><th>État</th><th>Détail</th></tr>'
+    +r("L'année "+esc(NA.an||'—')+" est clôturée",NA.clo?ok:ko('Non'),NA.clo?'Consultation seule.':"À clôturer d'abord (onglet Années).")
+    +r('Nom du nouveau fichier',ok,'<b>'+esc(S.nomNouveauFichier||'')+'</b> : n\'existe pas déjà dans ton Drive.')
+    +r('Archivage dans historique_point',ok,naN(A.lignesArchivees)+' lignes sur '+naN(A.lignesLues)+' ('+naN(A.lignesExclues)+' exclues : inoccupé, à supprimer)'+(types?'<br><span class="note">'+esc(types)+'</span>':''))
+    +r('Dons par tournée (Historique)',D.sansTournee?'<b style="color:#b26a00">⚠</b>':ok,naN(D.total)+' dons'+(D.sansTournee?', dont '+naN(D.sansTournee)+' sans tournée ou secteur connus (non comptés)':''))
+    +r('Feuilles vidées dans la copie',ok,(S.aVider||[]).map(x=>esc(x.feuille)+' ('+naN(x.lignes)+(x.ignoree?', formules : non vidée':'')+')').join(', ')||'—')
+    +r('Feuilles de sauvegarde supprimées de la copie',ok,(S.aSupprimerDansLaCopie||[]).map(esc).join(', ')||'aucune')
     +'</table>';
+  const av=(S.avertissements||[]).filter(x=>!/^SIMULATION/.test(x)&&!/clôturée/.test(x));
+  if(av.length)out+='<div style="background:#fff4d6;border:1px solid #f0d58a;border-radius:8px;padding:8px 12px;margin:8px 0;color:#7a5b00;font-size:14px">'+naListe(av)+'</div>';
+  return out+'<p>'+bouton+'</p>';
 }
 
-// Étape 2 : personnel, équipes, calendriers par personne
-function naE1(){
-  const tabs=[['pers','Personnel'],['eq','Équipes'],['cal','Calendriers par personne']];
-  let h='<div class="onglets" id="na-sous">'+tabs.map(([k,l])=>'<button data-s="'+k+'" class="'+(NA.sous===k?'on':'')+'">'+l+'</button>').join('')+'</div>'
-    +naApercu();
-  const idx=NA_NOMS.map((_,i)=>i);
-  if(NA.sous==='pers'){
-    h+='<div class="barre-ajout"><input placeholder="Nom"><input placeholder="Prénom"><button class="bt na-nc">➕ Ajouter</button></div>'
-      +'<table class="cpt na-l"><tr><th>Personne</th><th>Tournée</th><th></th></tr>'
-      +idx.map(i=>'<tr><td>'+esc(naCode(i))+'</td><td>'+naTour(i)+'</td><td><button class="sup na-nc">🗑 Supprimer</button></td></tr>').join('')+'</table>'
-      +'<p class="note">'+idx.length+' personnes · 4 sans équipe (c\'est normal).</p>';
-  }else if(NA.sous==='eq'){
-    h+='<table class="cpt na-l"><tr><th>Tournée</th><th>Nom de la tournée</th><th>Équipier 1</th><th>Équipier 2</th></tr>'
-      +[...Array(13)].map((_,t)=>'<tr><td style="text-align:center">'+(t+1)+'</td><td><input class="na-in" value="Secteur '+(t+1)+'"></td><td><select class="na-in"><option>'+esc(naCode(2*t))+'</option></select></td><td><select class="na-in"><option>'+esc(naCode(2*t+1))+'</option></select></td></tr>').join('')+'</table>'
-      +'<p class="note">Même règle que dans Paramètres : une personne = une seule tournée.</p>';
-  }else{
-    h+='<div class="barre-ajout" style="align-items:center"><label class="note">Calendriers par personne (valeur par défaut)</label><input id="na-def" type="number" min="0" value="20" style="flex:0 0 110px;min-width:0"><button class="bt" id="na-appl">Appliquer à tous</button></div>'
-      +'<table class="cpt na-l"><tr><th>Personne</th><th>Tournée</th><th>Calendriers à faire</th></tr>'
-      +idx.map(i=>'<tr><td>'+esc(naCode(i))+'</td><td>'+naTour(i)+'</td><td><input class="na-in na-nb" type="number" min="0" value="20" style="max-width:110px"></td></tr>').join('')+'</table>';
-  }
-  return h;
-}
-
-// Étape 3 : couches (nouveau adresses.geojson)
+// Étape 2 : couches (le vrai générateur, réglé pour la nouvelle année)
 function naE2(){
   return '<p class="note">Génère le nouveau fichier <b>adresses.geojson</b> pour la saison <b>'+esc(NA.suiv)+'</b>. Réglage proposé : on retire les adresses « inoccupé » et « à supprimer » ; l\'adresse (adr) est conservée dans la couche.</p>'
     +blocAdresses()
     +'<p class="note">Génère le fichier avant de passer à l\'étape suivante : les cases cochées ne sont pas gardées si tu reviens en arrière. Étape manuelle : dépose ensuite le fichier dans le dépôt GitHub de la nouvelle année (garde l\'ancien de côté).</p>';
 }
 
-// Étape 4 : création du fichier
+// Étape 3 : création du fichier
 function naE3(){
-  const f='calendrier_'+esc(NA.suiv);
-  return naApercu()
-    +'<p class="note">Rien n\'est créé avant le bouton ci-dessous. L\'ancien fichier n\'est jamais modifié. <i>(Contenu à valider avant de brancher.)</i></p>'
+  const nom=esc((NA.sim&&NA.sim.nomNouveauFichier)||('calendrier_'+NA.suiv));
+  const C=NA.cree;
+  if(C&&C.ok){
+    const url=/^https:\/\//.test(C.urlNouveauFichier||'')?C.urlNouveauFichier:'';
+    return '<div style="background:#e6f6e6;border:1px solid #9fd09f;border-radius:8px;padding:10px 14px;margin:8px 0"><b style="color:#2e7d32">✔ Nouveau fichier créé : '+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener">'+nom+'</a>':nom)+'</b>'+naListe(C.etapes||[])+'</div>'
+      +((C.avertissements||[]).length?'<div style="background:#fff4d6;border:1px solid #f0d58a;border-radius:8px;padding:8px 12px;margin:8px 0;color:#7a5b00;font-size:14px">'+naListe(C.avertissements)+'</div>':'')
+      +'<p class="note">L\'ancien fichier n\'a pas été modifié. Passe à la check-list pour finir la mise en service.</p>';
+  }
+  return '<p class="note">Rien n\'est créé avant le bouton ci-dessous. L\'ancien fichier n\'est jamais modifié : Google Drive en fait une copie, et tout se passe sur la copie.</p>'
     +'<div class="na-cols">'
-    +'<div><b>📋 Copié et gardé</b><ul><li>Parametres : personnel et équipes de l\'an dernier (à valider ensuite dans la nouvelle admin)</li><li>Historique, avec les totaux de l\'année terminée</li><li>Le Code.gs</li></ul></div>'
-    +'<div><b>🧹 Vidé</b><ul><li>Calendriers (les dons)</li><li>Session</li><li>recap_compta</li><li>Bilan_app et Bilan_comptage</li></ul></div>'
-    +'<div><b>✏️ Mis à jour</b><ul><li>Année en cours = '+esc(NA.suiv)+'</li><li>Statut = en cours</li><li>Annee_precedente = données de l\'année terminée</li></ul></div>'
+    +'<div><b>📋 Copié et gardé</b><ul><li>Parametres : personnel, équipes, minimum (à valider ensuite dans la nouvelle admin)</li><li>Historique, avec les colonnes de l\'année terminée</li><li>Les feuilles de calcul (recap_compta, bilans…)</li><li>Le Code.gs</li></ul></div>'
+    +'<div><b>🧹 Vidé</b><ul><li>Calendriers : archivée dans historique_point, puis vidée</li><li>Session (titres conservés)</li><li>Les anciennes feuilles de poches</li></ul></div>'
+    +'<div><b>✏️ Mis à jour</b><ul><li>Année en cours = '+esc(NA.suiv)+'</li><li>Statut = ouverte</li><li>Année à comparer = '+esc(NA.an)+'</li></ul></div>'
     +'</div>'
-    +'<p style="font-weight:700">Nouveau fichier : '+f+'</p>'
-    +'<label class="affc"><input type="checkbox"> Je confirme la création de '+f+'</label>'
-    +'<button class="bt na-nc">➕ Créer '+f+'</button>';
+    +(C&&C.erreur?naErreur(C.erreur):'')
+    +'<p style="font-weight:700">Nouveau fichier : '+nom+'</p>'
+    +'<label class="affc"><input type="checkbox" id="na-c1"> Je confirme la création de <b>'+nom+'</b>.</label>'
+    +'<label class="note" style="display:block">Retape l\'année en cours ('+esc(NA.an)+') pour confirmer<input id="na-an" class="na-in" inputmode="numeric" autocomplete="off" style="display:block;max-width:260px;margin:2px 0 8px"></label>'
+    +'<label class="note" style="display:block">Mot de passe admin<input type="password" id="na-pw" class="na-in" autocomplete="off" style="display:block;max-width:260px;margin:2px 0 8px"></label>'
+    +'<button class="bt" id="na-creer" disabled style="opacity:.45">➕ Créer '+nom+'</button>';
 }
 
-// Étape 5 : check-list des étapes manuelles
+// Étape 4 : check-list des étapes manuelles
 function naE4(){
-  return '<p class="note">Ces étapes ne peuvent pas être faites par l\'application : tu les coches au fur et à mesure.</p>'
+  const C=NA.cree,url=C&&C.ok&&/^https:\/\//.test(C.urlNouveauFichier||'')?C.urlNouveauFichier:'';
+  return (url?'<p>Nouveau fichier : <a href="'+esc(url)+'" target="_blank" rel="noopener"><b>'+esc(C.nomNouveauFichier||'ouvrir')+'</b></a></p>':'')
+    +'<p class="note">Ces étapes ne peuvent pas être faites par l\'application : tu les coches au fur et à mesure.</p>'
     +NA_LISTE.map((t,i)=>'<label class="affc"><input type="checkbox" class="na-ck" data-k="'+i+'"'+(NA.fait[i]?' checked':'')+'> '+esc(t)+'</label>').join('')
     +'<p id="na-prog" style="font-weight:700"></p>';
 }
@@ -2005,33 +2017,54 @@ function naCompte(){
   const n=NA_LISTE.filter((_,i)=>NA.fait[i]).length;
   p.textContent=n+' / '+NA_LISTE.length+' étapes faites';p.style.color=n===NA_LISTE.length?'#2e7d32':'#555';
 }
+// Vraie création : mot de passe admin exigé côté Code.gs
+async function naCreer(){
+  if(!naVerifOk()){naMsg('Les vérifications (étape 1) doivent être OK.');return}
+  const nom=(NA.sim&&NA.sim.nomNouveauFichier)||('calendrier_'+NA.suiv);
+  if(!confirm('Créer « '+nom+' » ?\n\nUne copie de ce fichier va être faite dans ton Drive (l\'original n\'est pas modifié). Cela peut prendre une minute : ne ferme pas la page.'))return;
+  const pw=$('na-pw').value;
+  NA.creEnCours=true;
+  $('na-creer').disabled=true;$('na-creer').textContent='Création en cours… (jusqu\'à une minute)';
+  $('na-prec').disabled=true;$('na-suiv').disabled=true;
+  const d=await naAppeler({action:'nouvelleAnnee',simulation:false,annee:NA.an,pw:pw});
+  NA.creEnCours=false;
+  NA.cree=d.ok||d.erreur?d:{ok:false,erreur:'Réponse inattendue : vérifie dans ton Drive si le fichier a été créé avant de recommencer.'};
+  if(naOuvert())naRendre();
+}
 function naFermer(){const m=$('na');if(m)m.classList.remove('open')}
 function naRendre(){
   const m=$('na');
+  const bloque=(NA.etape===0&&!naVerifOk())||(NA.etape===2&&!(NA.cree&&NA.cree.ok));
   m.innerHTML='<div class="tete"><b>Nouvelle année — '+esc(NA.suiv)+'</b><button id="na-x">Fermer</button></div>'
     +'<div class="etapes">'+NA_ETAPES.map((t,i)=>'<span class="'+(i===NA.etape?'on':i<NA.etape?'fait':'')+'">'+(i+1)+'. '+t+'</span>').join('')+'</div>'
     +'<div class="corps">'+[naE0,naE2,naE3,naE4][NA.etape]()+'<p id="na-msg" class="note"></p></div>'
-    +'<div class="pied"><button class="bt" id="na-prec"'+(NA.etape?'':' disabled')+'>← Précédent</button><button class="bt" id="na-suiv">'+(NA.etape<3?'Suivant →':'Terminer')+'</button></div>';
+    +'<div class="pied"><button class="bt" id="na-prec"'+(NA.etape&&!NA.creEnCours?'':' disabled')+'>← Précédent</button><button class="bt" id="na-suiv"'+(bloque||NA.creEnCours?' disabled':'')+'>'+(NA.etape<3?'Suivant →':'Terminer')+'</button></div>';
   $('na-x').onclick=naFermer;
   $('na-prec').onclick=()=>{if(NA.etape>0){NA.etape--;naRendre()}};
   $('na-suiv').onclick=()=>{if(NA.etape<3){NA.etape++;naRendre()}else naFermer()};
-  m.querySelectorAll('.na-nc').forEach(b=>b.onclick=()=>naMsg(NA_PAS));
-  const so=$('na-sous');if(so)so.querySelectorAll('button').forEach(b=>b.onclick=()=>{NA.sous=b.dataset.s;naRendre()});
-  const ap=$('na-appl');if(ap)ap.onclick=()=>{m.querySelectorAll('.na-nb').forEach(i=>{i.value=$('na-def').value})};
+  const rs=$('na-resim');if(rs)rs.onclick=naSimuler;
   m.querySelectorAll('.na-ck').forEach(c=>c.onchange=()=>{NA.fait[c.dataset.k]=c.checked;naCompte()});
   naCompte();
- if(NA.etape===1&&$('dl-adr')){if($('adr-t-inoccupe'))$('adr-t-inoccupe').checked=false;brancherAdresses('#na')}
+  if(NA.etape===1&&$('dl-adr')){if($('adr-t-inoccupe'))$('adr-t-inoccupe').checked=false;brancherAdresses('#na')}
+  if(NA.etape===2&&$('na-creer')){
+    const maj=()=>{const ok=$('na-c1').checked&&$('na-an').value.trim()===NA.an&&$('na-pw').value!==''&&!NA.creEnCours;$('na-creer').disabled=!ok;$('na-creer').style.opacity=ok?'1':'.45'};
+    ['na-c1','na-an','na-pw'].forEach(i=>{$(i).oninput=maj;$(i).onchange=maj});maj();
+    $('na-creer').onclick=naCreer;
+  }
   m.querySelector('.corps').scrollTop=0;
 }
 function ouvrirNouvelleAnnee(an,clo){
   const n=Number(an);
-  NA={etape:0,sous:'pers',an:String(an||''),suiv:n?String(n+1):'XXXX',clo:!!clo,fait:{}};
+  NA={etape:0,an:String(an||''),suiv:n?String(n+1):'XXXX',clo:!!clo,fait:{},sim:null,simEnCours:false,cree:null,creEnCours:false};
   let m=$('na');
   if(!m){m=document.createElement('div');m.id='na';document.body.appendChild(m)}
   m.classList.add('open');
   naRendre();
+  naSimuler();
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape')naFermer()});
+
+
 
 </script>
 </body>
